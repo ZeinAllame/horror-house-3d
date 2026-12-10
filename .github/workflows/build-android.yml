@@ -1,0 +1,36 @@
+name: Build Android APK (Godot 4)
+
+on:
+  push:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Godot & Android Export Templates
+        uses: chickensoft-games/setup-godot@v2
+        with:
+          version: "4.3.0-stable"
+          use-mono: false
+          export-templates: true
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Create build output directory
+        run: mkdir -p build/android
+
+      - name: Export Android APK
+        working-directory: game
+        run: godot --headless --export-debug "Android" ../build/android/horror-house.apk
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: horror-house-android-apk
+          path: build/android/horror-house.apk
