@@ -3,8 +3,9 @@ extends Node3D
 const PLAYER_SCRIPT = preload("res://player.gd")
 
 var player: CharacterBody3D
+var debug_label: Label
+var room_info: String = ""
 
-# متغيرات عصا التحكم الدائرية
 var joystick_touch_index: int = -1
 var joystick_center: Vector2 = Vector2(165.0, 520.0)
 var joystick_radius: float = 85.0
@@ -20,17 +21,19 @@ func _ready() -> void:
 func _setup_environment() -> void:
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.03, 0.03, 0.04, 1.0)
+	env.background_color = Color(0.08, 0.08, 0.1, 1.0)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.28, 0.28, 0.34, 1.0)
-	env.ambient_light_energy = 0.65
-	env.fog_enabled = true
-	env.fog_light_color = Color(0.04, 0.04, 0.06, 1.0)
-	env.fog_density = 0.025
+	env.ambient_light_color = Color(0.75, 0.75, 0.8, 1.0)
+	env.ambient_light_energy = 1.2
 
 	var world_env := WorldEnvironment.new()
 	world_env.environment = env
 	add_child(world_env)
+
+	var dir_light := DirectionalLight3D.new()
+	dir_light.rotation_degrees = Vector3(-45.0, 35.0, 0.0)
+	dir_light.light_energy = 1.5
+	add_child(dir_light)
 
 func _load_room_mesh() -> AABB:
 	var glb_path: String = _find_first_glb()
@@ -41,10 +44,17 @@ func _load_room_mesh() -> AABB:
 			add_child(room_instance)
 			_prepare_room_meshes(room_instance)
 			var total_aabb := _calculate_aabb(room_instance)
+			room_info = "GLB: %s | Size: (%.1f, %.1f, %.1f)" % [
+				glb_path.get_file(),
+				total_aabb.size.x,
+				total_aabb.size.y,
+				total_aabb.size.z
+			]
 			if total_aabb.size != Vector3.ZERO:
 				return total_aabb
+	else:
+		room_info = "No GLB found (using fallback floor)"
 
-	# أرضية مؤقتة فقط إذا لم يُرفع ملف .glb بعد
 	var floor_body := StaticBody3D.new()
 	var floor_mesh := MeshInstance3D.new()
 	var box := BoxMesh.new()
@@ -77,7 +87,6 @@ func _find_first_glb() -> String:
 
 func _prepare_room_meshes(node: Node) -> void:
 	if node is MeshInstance3D and node.mesh != null:
-		# إظهار الوجهين لتجنب اختفاء الجدران أو الأرضية في المسح ثلاثي الأبعاد
 		for surf_idx in range(node.mesh.get_surface_count()):
 			var mat := node.mesh.surface_get_material(surf_idx)
 			if mat is BaseMaterial3D:
@@ -118,53 +127,53 @@ func _setup_player(room_bounds: AABB) -> void:
 
 	var body_col := CollisionShape3D.new()
 	var capsule := CapsuleShape3D.new()
-	capsule.radius = 0.35
-	capsule.height = 1.65
+	capsule.radius = 0.25
+	capsule.height = 1.4
 	body_col.shape = capsule
 	player.add_child(body_col)
 
 	var cam := Camera3D.new()
 	cam.name = "Camera3D"
-	cam.position = Vector3(0.0, 0.6, 0.0)
+	cam.position = Vector3(0.0, 0.5, 0.0)
 	cam.fov = 75.0
+	cam.near = 0.05
+	cam.far = 500.0
 	player.add_child(cam)
 
 	var light := SpotLight3D.new()
 	light.name = "Flashlight"
 	light.position = Vector3(0.15, -0.1, 0.0)
 	light.light_energy = 5.0
-	light.spot_range = 20.0
-	light.spot_angle = 40.0
-	light.shadow_enabled = true
-	cam.add_child(light)
+	light.spot_range = 25.0
+	light.spot_angle = 42.0
+	player.add_child(light)
 
 	add_child(player)
 
-	# وضع اللاعب فوق مركز الغرفة قليلاً لينزل بهدوء على الأرضية
 	var center_x := room_bounds.position.x + room_bounds.size.x * 0.5
 	var center_z := room_bounds.position.z + room_bounds.size.z * 0.5
-	var safe_y := room_bounds.position.y + min(room_bounds.size.y * 0.5, 2.2)
-	if safe_y < 1.5:
-		safe_y = 1.8
+	var safe_y := room_bounds.position.y + room_bounds.size.y * 0.5 + 1.0
 	player.set_spawn(Vector3(center_x, safe_y, center_z))
 
 func _setup_touch_ui() -> void:
 	var layer := CanvasLayer.new()
 	add_child(layer)
 
+	debug_label = Label.new()
+	debug_label.position = Vector2(20, 20)
+	debug_label.add_theme_font_size_override("font_size", 22)
+	layer.add_child(debug_label)
+
 	var joy_draw := Control.new()
 	joy_draw.set_anchors_preset(Control.PRESET_FULL_RECT)
 	joy_draw.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	joy_draw.draw.connect(func():
-		# الدائرة الخارجية للعصا
-		joy_draw.draw_circle(joystick_center, joystick_radius, Color(1.0, 1.0, 1.0, 0.14))
-		joy_draw.draw_arc(joystick_center, joystick_radius, 0.0, TAU, 48, Color(1.0, 1.0, 1.0, 0.45), 3.0)
-		# المقبض الدائري الداخلي
-		joy_draw.draw_circle(knob_pos, knob_radius, Color(1.0, 1.0, 1.0, 0.55))
+		joy_draw.draw_circle(joystick_center, joystick_radius, Color(1.0, 1.0, 1.0, 0.16))
+		joy_draw.draw_arc(joystick_center, joystick_radius, 0.0, TAU, 48, Color(1.0, 1.0, 1.0, 0.55), 3.0)
+		joy_draw.draw_circle(knob_pos, knob_radius, Color(1.0, 1.0, 1.0, 0.65))
 	)
 	layer.add_child(joy_draw)
 
-	# زر الكشاف في أعلى اليمين
 	var torch_btn := Button.new()
 	torch_btn.text = "Flashlight"
 	torch_btn.position = Vector2(1060, 40)
@@ -175,11 +184,16 @@ func _setup_touch_ui() -> void:
 	)
 	layer.add_child(torch_btn)
 
-	# ربط إعادة رسم الدائرة عند تحريك اللمس
 	set_process(true)
-	joy_draw.set_meta("ref", joy_draw)
 
 func _process(_delta: float) -> void:
+	if debug_label and player:
+		debug_label.text = "%s | Pos: (%.1f, %.1f, %.1f)" % [
+			room_info,
+			player.global_position.x,
+			player.global_position.y,
+			player.global_position.z
+		]
 	for child in get_children():
 		if child is CanvasLayer:
 			for sub in child.get_children():
@@ -189,7 +203,6 @@ func _process(_delta: float) -> void:
 func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		if event.pressed and joystick_touch_index == -1:
-			# تفعيل العصا الدائرية عند لمس منطقة اليسار
 			if event.position.x < get_viewport().get_visible_rect().size.x * 0.45:
 				joystick_touch_index = event.index
 				joystick_center = event.position
