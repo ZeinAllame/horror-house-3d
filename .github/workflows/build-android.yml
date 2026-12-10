@@ -50,7 +50,10 @@ jobs:
 
       - name: Create build output directory
         run: mkdir -p build/android
-
+        
+      - name: Import Godot Resources
+        working-directory: game
+        run: godot --headless --import
       - name: Export Android APK
         working-directory: game
         run: godot --headless --export-debug "Android" ../build/android/horror-house.apk
