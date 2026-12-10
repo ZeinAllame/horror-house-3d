@@ -80,8 +80,12 @@ func _find_first_glb() -> String:
 			dir.list_dir_begin()
 			var file_name := dir.get_next()
 			while file_name != "":
-				if not dir.current_is_dir() and file_name.to_lower().ends_with(".glb"):
-					return folder.path_join(file_name)
+				var lower := file_name.to_lower()
+				if not dir.current_is_dir():
+					if lower.ends_with(".glb"):
+						return folder.path_join(file_name)
+					if lower.ends_with(".glb.import"):
+						return folder.path_join(file_name.trim_suffix(".import"))
 				file_name = dir.get_next()
 	return ""
 
