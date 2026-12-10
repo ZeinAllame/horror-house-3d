@@ -3,56 +3,65 @@ extends Node3D
 const PLAYER_SCRIPT = preload("res://player.gd")
 
 var player: CharacterBody3D
-var move_vec: Vector2 = Vector2.ZERO
+
+# متغيرات عصا التحكم الدائرية
+var joystick_touch_index: int = -1
+var joystick_center: Vector2 = Vector2(165.0, 520.0)
+var joystick_radius: float = 85.0
+var knob_radius: float = 34.0
+var knob_pos: Vector2 = Vector2(165.0, 520.0)
 
 func _ready() -> void:
 	_setup_environment()
-	_load_room_mesh()
-	_setup_player()
+	var room_bounds := _load_room_mesh()
+	_setup_player(room_bounds)
 	_setup_touch_ui()
 
 func _setup_environment() -> void:
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.02, 0.02, 0.03, 1.0)
+	env.background_color = Color(0.03, 0.03, 0.04, 1.0)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.18, 0.18, 0.22, 1.0)
-	env.ambient_light_energy = 0.45
+	env.ambient_light_color = Color(0.28, 0.28, 0.34, 1.0)
+	env.ambient_light_energy = 0.65
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.03, 0.03, 0.04, 1.0)
-	env.fog_density = 0.04
+	env.fog_light_color = Color(0.04, 0.04, 0.06, 1.0)
+	env.fog_density = 0.025
 
 	var world_env := WorldEnvironment.new()
 	world_env.environment = env
 	add_child(world_env)
 
-func _load_room_mesh() -> void:
+func _load_room_mesh() -> AABB:
 	var glb_path: String = _find_first_glb()
 	if glb_path != "":
 		var packed: PackedScene = load(glb_path)
 		if packed:
 			var room_instance := packed.instantiate()
 			add_child(room_instance)
-			_generate_trimesh_collisions(room_instance)
-			return
+			_prepare_room_meshes(room_instance)
+			var total_aabb := _calculate_aabb(room_instance)
+			if total_aabb.size != Vector3.ZERO:
+				return total_aabb
 
-	# أرضية مؤقتة في حال لم يُرفع ملف .glb بعد
+	# أرضية مؤقتة فقط إذا لم يُرفع ملف .glb بعد
 	var floor_body := StaticBody3D.new()
 	var floor_mesh := MeshInstance3D.new()
 	var box := BoxMesh.new()
-	box.size = Vector3(20.0, 0.5, 20.0)
+	box.size = Vector3(24.0, 0.5, 24.0)
 	floor_mesh.mesh = box
 	floor_mesh.position = Vector3(0.0, -0.25, 0.0)
 
 	var col := CollisionShape3D.new()
 	var shape := BoxShape3D.new()
-	shape.size = Vector3(20.0, 0.5, 20.0)
+	shape.size = Vector3(24.0, 0.5, 24.0)
 	col.shape = shape
 	col.position = Vector3(0.0, -0.25, 0.0)
 
 	floor_body.add_child(floor_mesh)
 	floor_body.add_child(col)
 	add_child(floor_body)
+	return AABB(Vector3(-12.0, 0.0, -12.0), Vector3(24.0, 1.0, 24.0))
 
 func _find_first_glb() -> String:
 	for folder in ["res://rooms", "res://"]:
@@ -66,55 +75,94 @@ func _find_first_glb() -> String:
 				file_name = dir.get_next()
 	return ""
 
-func _generate_trimesh_collisions(node: Node) -> void:
+func _prepare_room_meshes(node: Node) -> void:
 	if node is MeshInstance3D and node.mesh != null:
+		# إظهار الوجهين لتجنب اختفاء الجدران أو الأرضية في المسح ثلاثي الأبعاد
+		for surf_idx in range(node.mesh.get_surface_count()):
+			var mat := node.mesh.surface_get_material(surf_idx)
+			if mat is BaseMaterial3D:
+				mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+
 		var static_body := StaticBody3D.new()
 		var col_shape := CollisionShape3D.new()
 		col_shape.shape = node.mesh.create_trimesh_shape()
 		static_body.add_child(col_shape)
 		node.add_child(static_body)
-	for child in node.get_children():
-		_generate_trimesh_collisions(child)
 
-func _setup_player() -> void:
+	for child in node.get_children():
+		_prepare_room_meshes(child)
+
+func _calculate_aabb(node: Node) -> AABB:
+	var combined := AABB()
+	var has_any := false
+	if node is MeshInstance3D and node.mesh != null:
+		var local_aabb := node.mesh.get_aabb()
+		var global_aabb := node.global_transform * local_aabb
+		combined = global_aabb
+		has_any = true
+
+	for child in node.get_children():
+		var child_aabb := _calculate_aabb(child)
+		if child_aabb.size != Vector3.ZERO:
+			if not has_any:
+				combined = child_aabb
+				has_any = true
+			else:
+				combined = combined.merge(child_aabb)
+	return combined
+
+func _setup_player(room_bounds: AABB) -> void:
 	player = CharacterBody3D.new()
 	player.name = "Player"
 	player.script = PLAYER_SCRIPT
-	player.position = Vector3(0.0, 1.5, 2.0)
 
 	var body_col := CollisionShape3D.new()
 	var capsule := CapsuleShape3D.new()
-	capsule.radius = 0.4
-	capsule.height = 1.7
+	capsule.radius = 0.35
+	capsule.height = 1.65
 	body_col.shape = capsule
 	player.add_child(body_col)
 
 	var cam := Camera3D.new()
 	cam.name = "Camera3D"
-	cam.position = Vector3(0.0, 0.65, 0.0)
+	cam.position = Vector3(0.0, 0.6, 0.0)
 	cam.fov = 75.0
 	player.add_child(cam)
 
 	var light := SpotLight3D.new()
 	light.name = "Flashlight"
 	light.position = Vector3(0.15, -0.1, 0.0)
-	light.light_energy = 4.5
-	light.spot_range = 18.0
-	light.spot_angle = 38.0
+	light.light_energy = 5.0
+	light.spot_range = 20.0
+	light.spot_angle = 40.0
 	light.shadow_enabled = true
 	cam.add_child(light)
 
 	add_child(player)
 
+	# وضع اللاعب فوق مركز الغرفة قليلاً لينزل بهدوء على الأرضية
+	var center_x := room_bounds.position.x + room_bounds.size.x * 0.5
+	var center_z := room_bounds.position.z + room_bounds.size.z * 0.5
+	var safe_y := room_bounds.position.y + min(room_bounds.size.y * 0.5, 2.2)
+	if safe_y < 1.5:
+		safe_y = 1.8
+	player.set_spawn(Vector3(center_x, safe_y, center_z))
+
 func _setup_touch_ui() -> void:
 	var layer := CanvasLayer.new()
 	add_child(layer)
 
-	# أزرار اتجاه بسيطة في أسفل اليسار للمشي
-	_create_dir_button(layer, "▲", Vector2(110, 470), Vector2(0, -1))
-	_create_dir_button(layer, "▼", Vector2(110, 610), Vector2(0, 1))
-	_create_dir_button(layer, "◀", Vector2(40, 540), Vector2(-1, 0))
-	_create_dir_button(layer, "▶", Vector2(180, 540), Vector2(1, 0))
+	var joy_draw := Control.new()
+	joy_draw.set_anchors_preset(Control.PRESET_FULL_RECT)
+	joy_draw.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	joy_draw.draw.connect(func():
+		# الدائرة الخارجية للعصا
+		joy_draw.draw_circle(joystick_center, joystick_radius, Color(1.0, 1.0, 1.0, 0.14))
+		joy_draw.draw_arc(joystick_center, joystick_radius, 0.0, TAU, 48, Color(1.0, 1.0, 1.0, 0.45), 3.0)
+		# المقبض الدائري الداخلي
+		joy_draw.draw_circle(knob_pos, knob_radius, Color(1.0, 1.0, 1.0, 0.55))
+	)
+	layer.add_child(joy_draw)
 
 	# زر الكشاف في أعلى اليمين
 	var torch_btn := Button.new()
@@ -127,19 +175,38 @@ func _setup_touch_ui() -> void:
 	)
 	layer.add_child(torch_btn)
 
-func _create_dir_button(parent: Node, label: String, pos: Vector2, dir: Vector2) -> void:
-	var btn := Button.new()
-	btn.text = label
-	btn.position = pos
-	btn.size = Vector2(65, 65)
-	btn.button_down.connect(func():
-		move_vec = (move_vec + dir).clamp(Vector2(-1, -1), Vector2(1, 1))
-		if player and player.has_method("set_move_vector"):
-			player.set_move_vector(move_vec)
-	)
-	btn.button_up.connect(func():
-		move_vec = (move_vec - dir).clamp(Vector2(-1, -1), Vector2(1, 1))
-		if player and player.has_method("set_move_vector"):
-			player.set_move_vector(move_vec)
-	)
-	parent.add_child(btn)
+	# ربط إعادة رسم الدائرة عند تحريك اللمس
+	set_process(true)
+	joy_draw.set_meta("ref", joy_draw)
+
+func _process(_delta: float) -> void:
+	for child in get_children():
+		if child is CanvasLayer:
+			for sub in child.get_children():
+				if sub is Control and sub.mouse_filter == Control.MOUSE_FILTER_IGNORE:
+					sub.queue_redraw()
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch:
+		if event.pressed and joystick_touch_index == -1:
+			# تفعيل العصا الدائرية عند لمس منطقة اليسار
+			if event.position.x < get_viewport().get_visible_rect().size.x * 0.45:
+				joystick_touch_index = event.index
+				joystick_center = event.position
+				_update_joystick(event.position)
+		elif not event.pressed and event.index == joystick_touch_index:
+			joystick_touch_index = -1
+			knob_pos = joystick_center
+			if player and player.has_method("set_move_vector"):
+				player.set_move_vector(Vector2.ZERO)
+	elif event is InputEventScreenDrag and event.index == joystick_touch_index:
+		_update_joystick(event.position)
+
+func _update_joystick(touch_pos: Vector2) -> void:
+	var offset := touch_pos - joystick_center
+	if offset.length() > joystick_radius:
+		offset = offset.normalized() * joystick_radius
+	knob_pos = joystick_center + offset
+	var norm_vec := offset / joystick_radius
+	if player and player.has_method("set_move_vector"):
+		player.set_move_vector(norm_vec)
