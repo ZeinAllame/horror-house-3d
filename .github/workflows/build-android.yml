@@ -33,12 +33,20 @@ jobs:
             "platforms;android-34" \
             "build-tools;34.0.0"
 
-      - name: Setup Godot & Android Export Templates
-        uses: chickensoft-games/setup-godot@v2
-        with:
-          version: "4.3.0-stable"
-          use-mono: false
-          export-templates: true
+      - name: Install Godot 4.3 (Standard) & Export Templates
+        run: |
+          GODOT_VER="4.3-stable"
+          GODOT_FOLDER="4.3.stable"
+          mkdir -p /tmp/godot "$HOME/.local/share/godot/export_templates/$GODOT_FOLDER" /usr/local/bin
+
+          curl -sSL "https://github.com/godotengine/godot/releases/download/${GODOT_VER}/Godot_v${GODOT_VER}_linux.x86_64.zip" -o /tmp/godot/godot.zip
+          unzip -q /tmp/godot/godot.zip -d /tmp/godot
+          mv /tmp/godot/Godot_v${GODOT_VER}_linux.x86_64 /usr/local/bin/godot
+          chmod +x /usr/local/bin/godot
+
+          curl -sSL "https://github.com/godotengine/godot/releases/download/${GODOT_VER}/Godot_v${GODOT_VER}_export_templates.tpz" -o /tmp/godot/templates.tpz
+          unzip -q /tmp/godot/templates.tpz -d /tmp/godot/templates
+          mv /tmp/godot/templates/templates/* "$HOME/.local/share/godot/export_templates/$GODOT_FOLDER/"
 
       - name: Create build output directory
         run: mkdir -p build/android
