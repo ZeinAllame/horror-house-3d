@@ -91,16 +91,17 @@ func _find_first_glb() -> String:
 
 func _prepare_room_meshes(node: Node) -> void:
 	if node is MeshInstance3D and node.mesh != null:
-		for surf_idx in range(node.mesh.get_surface_count()):
-			var mat := node.mesh.surface_get_material(surf_idx)
+		var mesh_node: MeshInstance3D = node
+		for surf_idx in range(mesh_node.mesh.get_surface_count()):
+			var mat : Material = mesh_node.mesh.surface_get_material(surf_idx)
 			if mat is BaseMaterial3D:
 				mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 
 		var static_body := StaticBody3D.new()
 		var col_shape := CollisionShape3D.new()
-		col_shape.shape = node.mesh.create_trimesh_shape()
+		col_shape.shape = mesh_node.mesh.create_trimesh_shape()
 		static_body.add_child(col_shape)
-		node.add_child(static_body)
+		mesh_node.add_child(static_body)
 
 	for child in node.get_children():
 		_prepare_room_meshes(child)
@@ -109,8 +110,9 @@ func _calculate_aabb(node: Node) -> AABB:
 	var combined := AABB()
 	var has_any := false
 	if node is MeshInstance3D and node.mesh != null:
-		var local_aabb := node.mesh.get_aabb()
-		var global_aabb := node.global_transform * local_aabb
+		var mesh_node: MeshInstance3D = node
+		var local_aabb : AABB = mesh_node.mesh.get_aabb()
+		var global_aabb : AABB = mesh_node.global_transform * local_aabb
 		combined = global_aabb
 		has_any = true
 
@@ -142,6 +144,7 @@ func _setup_player(room_bounds: AABB) -> void:
 	cam.fov = 75.0
 	cam.near = 0.05
 	cam.far = 500.0
+	cam.current = true
 	player.add_child(cam)
 
 	var light := SpotLight3D.new()
@@ -150,7 +153,7 @@ func _setup_player(room_bounds: AABB) -> void:
 	light.light_energy = 5.0
 	light.spot_range = 25.0
 	light.spot_angle = 42.0
-	player.add_child(light)
+	cam.add_child(light)
 
 	add_child(player)
 
